@@ -1,10 +1,14 @@
 // Arena activity: who did what, in which shift. Server only.
-import { Prisma, type ActorType } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { ActorType } from '@/lib/enums';
 import { prisma } from '@/lib/prisma';
 import { formatDamascusTime, fromDamascusParts, now, toDamascusParts } from '@/lib/time';
 import { isOpenAt } from '@/lib/hours';
 import { tg } from '@/lib/telegram/api';
 import { siteUrl } from '@/lib/site';
+
+/** Any JSON value. D1 has no JSON column type, so AuditLog.details is stored as JSON text. */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue | undefined };
 
 /** OWNER / STAFF for a member of this arena, ADMIN for anyone else acting there (the site admin). */
 export async function actorIn(cafeId: string, userId: string): Promise<ActorType> {
@@ -18,7 +22,7 @@ export async function logArena(p: {
   userId?: string | null;
   actor?: ActorType;
   action: string;
-  details?: Prisma.InputJsonValue;
+  details?: JsonValue;
 }): Promise<void> {
   const actor = p.actor ?? (p.userId ? await actorIn(p.cafeId, p.userId) : 'SYSTEM');
   let shift =
@@ -31,7 +35,7 @@ export async function logArena(p: {
     shift = await prisma.staffShift.findFirst({ where: { cafeId: p.cafeId, userId: p.userId, endedAt: null }, select: { id: true } });
   }
   await prisma.auditLog.create({
-    data: { actorType: actor, userId: p.userId ?? null, cafeId: p.cafeId, shiftId: shift?.id ?? null, action: p.action, details: p.details ?? Prisma.JsonNull },
+    data: { actorType: actor, userId: p.userId ?? null, cafeId: p.cafeId, shiftId: shift?.id ?? null, action: p.action, details: p.details === undefined || p.details === null ? null : JSON.stringify(p.details) },
   });
 }
 
@@ -212,7 +216,15 @@ export async function arenaActivity(cafeId: string, days = 30): Promise<{ rows: 
   ]);
 
   // Bookings named in the log -> station and player.
-  const det = (d: Prisma.JsonValue) => (d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : {});
+  const det = (raw: string | null): Record<string, unknown> => {
+    if (!raw) return {};
+    try {
+      const d: unknown = JSON.parse(raw);
+      return d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  };
   const bookingIds = [...new Set(logs.map((l) => det(l.details).bookingId).filter((x): x is string => typeof x === 'string'))];
   const [bookings, people] = await Promise.all([
     prisma.booking.findMany({
@@ -244,7 +256,7 @@ export async function arenaActivity(cafeId: string, days = 30): Promise<{ rows: 
       id: l.id,
       at: l.createdAt.toISOString(),
       action: l.action,
-      actor: l.actorType,
+      actor: l.actorType as ActorType,
       who: nameOf(l.userId ? personOf.get(l.userId) : null),
       shiftId: l.shiftId,
       pcNumber: typeof d.pcNumber === 'number' ? d.pcNumber : (b?.device.pcNumber ?? null),
@@ -266,7 +278,7 @@ export async function arenaActivity(cafeId: string, days = 30): Promise<{ rows: 
       id: s.id,
       userId: s.userId,
       who: nameOf(s.user),
-      role: roleOf.get(s.userId) ?? 'ADMIN',
+      role: (roleOf.get(s.userId) ?? 'ADMIN') as ShiftRow['role'],
       startedAt: s.startedAt.toISOString(),
       endedAt: s.endedAt?.toISOString() ?? null,
       autoStarted: s.autoStarted,

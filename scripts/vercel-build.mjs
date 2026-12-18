@@ -1,22 +1,18 @@
 // Vercel runs this instead of "npm run build" (package.json "vercel-build").
 //
-// With a database (DATABASE_URL set, PREVIEW_MODE not 1):
-//   1. applies the database migrations (through DIRECT_URL when set: Neon's
-//      pooled address cannot run migrations),
-//   2. adds the demo arenas and games (same seed as the Docker setup; it never
-//      overwrites what arena owners changed),
-//   3. builds the site,
-//   4. on the production deployment, points the Telegram bot at this site
+// The database is Cloudflare D1, reached through the gateway Worker
+// (cloudflare/d1-worker) with D1_GATEWAY_URL + D1_GATEWAY_TOKEN. Its schema is
+// changed with Wrangler (prisma/d1/migrations), never from a Vercel build, so
+// this only:
+//   1. generates the Prisma client,
+//   2. builds the site,
+//   3. on the production deployment, points the Telegram bot at this site
 //      (setWebhook), so the bot works without the helper on the owner's PC.
-// In preview mode it only builds.
 import { execSync } from 'node:child_process';
 
 const env = process.env;
 const preview = env.PREVIEW_MODE === '1' || env.DEV_FIXTURE_DATA === '1';
-const hasDb = !!env.DATABASE_URL && !preview;
-// On Vercel only the production deployment changes the database. Preview
-// deployments (other branches) may share its settings and must not migrate it.
-const onVercelPreview = !!env.VERCEL && env.VERCEL_ENV !== 'production';
+const hasDb = !!env.D1_GATEWAY_URL && !!env.D1_GATEWAY_TOKEN && !preview;
 
 function run(cmd, extraEnv = {}) {
   console.log(`\n[vercel-build] ${cmd}`);
@@ -24,14 +20,7 @@ function run(cmd, extraEnv = {}) {
 }
 
 run('node node_modules/prisma/build/index.js generate');
-
-if (hasDb && !onVercelPreview) {
-  const direct = env.DIRECT_URL || env.DATABASE_URL;
-  run('node node_modules/prisma/build/index.js migrate deploy', { DATABASE_URL: direct });
-  run('node node_modules/tsx/dist/cli.mjs prisma/seed.ts', { DATABASE_URL: direct });
-} else {
-  console.log(`[vercel-build] ${onVercelPreview ? 'preview deployment' : preview ? 'PREVIEW_MODE=1' : 'no DATABASE_URL'}: database steps skipped`);
-}
+console.log(`[vercel-build] database: ${hasDb ? 'Cloudflare D1 gateway configured' : 'not configured (D1_GATEWAY_URL / D1_GATEWAY_TOKEN missing, or PREVIEW_MODE=1)'}`);
 
 run('node node_modules/next/dist/bin/next build');
 

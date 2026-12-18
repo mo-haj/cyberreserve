@@ -7,9 +7,9 @@ export type ImageKind = 'logo' | 'cover' | 'group' | 'post' | 'game';
 
 export const IMAGE_LIMITS: Record<ImageKind, number> = {
   logo: 512 * 1024, // 512 KB
-  cover: 2 * 1024 * 1024, // 2 MB
-  group: 2 * 1024 * 1024, // 2 MB
-  post: 2 * 1024 * 1024, // 2 MB
+  cover: 1536 * 1024, // 1.5 MB: a D1 row holds at most 2 MB
+  group: 1536 * 1024, // 1.5 MB
+  post: 1536 * 1024, // 1.5 MB
   game: 512 * 1024, // 512 KB
 };
 

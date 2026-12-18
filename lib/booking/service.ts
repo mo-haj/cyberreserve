@@ -1,11 +1,11 @@
 // Online booking: create, cancel, arena actions, schedule, and the minute job
 // that sends "still coming?" reminders. Server only. Telegram messages are
 // best effort: a failed message never undoes a booking.
-import { BookingStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { BookingStatus } from '@/lib/enums';
 import { randomUUID } from 'node:crypto';
 import { cityName } from '@/lib/cities';
 import { prisma } from '@/lib/prisma';
-import { createD1Booking, getD1BookingContext } from '@/lib/d1-gateway';
 import { now as clockNow, formatDamascusTime } from '@/lib/time';
 import { escapeHtml, tg, tgResult } from '@/lib/telegram/api';
 import { background } from '@/lib/background';
@@ -18,7 +18,7 @@ import { offerLabel } from '@/lib/offers';
 import { BOOKING, checkRequest, isBlocked, priceWithOffers, reminderAt, type BookingCheck, type OfferKind } from '@/lib/booking/rules';
 import { ARENA_TEXT, BOOKING_TEXT, banUntilText, formatWhen, reasonText, type BookingFacts, type BotLang } from '@/lib/booking/texts';
 
-const HOLDING: BookingStatus[] = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
+const HOLDING: string[] = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
 const MIN = 60_000;
 const TYPE_NAME: Record<string, string> = { PC: 'PC', PS5: 'PS5', PS4: 'PS4', XBOX: 'Xbox' };
 
@@ -305,22 +305,14 @@ export async function createBooking(input: {
   if (check !== 'ok') return { ok: false, error: check };
   const end = new Date(start.getTime() + input.minutes * MIN);
 
-  const d1Context = await getD1BookingContext({
-    userId: input.userId,
-    slug: input.slug,
-    pcNumber: input.pcNumber,
-    startTime: start,
-    endTime: end,
-    at,
-  });
-  const user = d1Context ? d1Context.user : await prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { id: input.userId },
     select: { fullName: true, nickname: true, termsAcceptedAt: true, homeCity: true, isBanned: true, bannedUntil: true },
   });
   if (!user?.fullName || !user.nickname || !user.termsAcceptedAt || !user.homeCity) return { ok: false, error: 'profile' };
   if (isBlocked(user.bannedUntil, user.isBanned, at)) return { ok: false, error: 'blocked' };
 
-  const device = d1Context ? d1Context.device : await prisma.device.findFirst({
+  const device = await prisma.device.findFirst({
     where: { pcNumber: input.pcNumber, archivedAt: null, cafe: { slug: input.slug, isPublished: true } },
     include: {
       cafe: {
@@ -341,19 +333,19 @@ export async function createBooking(input: {
   if (device.isMaintenance) return { ok: false, error: 'maintenance' };
 
   // Booking and cancelling over and over floods the arenas' Telegram: pause it.
-  const cancels = d1Context ? d1Context.cancelCount : await prisma.booking.count({
+  const cancels = await prisma.booking.count({
     where: { userId: input.userId, cancelledBy: 'PLAYER', cancelledAt: { gt: new Date(at.getTime() - 24 * 60 * MIN) } },
   });
   if (cancels >= BOOKING.maxCancelsPerDay) return { ok: false, error: 'too_many_cancels' };
 
   // Telegram messages about this booking: the bot language the player picked (/language), else the site's.
-  const picked = d1Context ? d1Context.botLocale : (await prisma.user.findUnique({ where: { id: input.userId }, select: { botLocale: true } }))?.botLocale;
+  const picked = (await prisma.user.findUnique({ where: { id: input.userId }, select: { botLocale: true } }))?.botLocale;
   const msgLang = picked === 'ar' || picked === 'en' ? picked : input.lang;
 
-  const ban = d1Context ? d1Context.ban : await activeBan(device.cafe.id, input.userId, at);
+  const ban = await activeBan(device.cafe.id, input.userId, at);
   if (ban) return { ok: false, error: 'arena_banned', detail: { reason: ban.reason, until: ban.until?.toISOString() ?? null } };
   // The arena cancelled this player's booking at this time: do not let them simply book it again.
-  const refused = d1Context ? d1Context.refused : await prisma.booking.findFirst({
+  const refused = await prisma.booking.findFirst({
     where: {
       userId: input.userId,
       cancelledBy: 'ARENA',
@@ -374,62 +366,44 @@ export async function createBooking(input: {
     .map((o) => ({ hours: o.hours, kind: o.kind as OfferKind, price: Number(o.price) }));
   const { price } = priceWithOffers(start, input.minutes, day, night, offers);
 
-  // Count and insert in one step, one player at a time (a per-player lock), so
-  // parallel requests cannot get past the one-active-booking limit.
-  const requestedId = randomUUID();
-  const d1Write = await createD1Booking({
-    id: requestedId,
-    userId: input.userId,
-    deviceId: device.id,
-    pcNumber: device.pcNumber,
-    groupId: input.group?.id ?? null,
-    startTime: start,
-    endTime: end,
-    totalPrice: price,
-    locale: msgLang,
-    allowActive: input.group?.allowActive ?? BOOKING.maxActivePerPlayer,
-  });
-
+  // D1 has no row locks or real transactions. The count below gives the
+  // friendly answer; the Booking_guard_insert trigger in the database is what
+  // actually stops two parallel requests (active_booking_exists,
+  // no_overlap_booking), because it runs inside the single INSERT statement.
   let id: string;
-  if (d1Write) {
-    if (!d1Write.ok) return { ok: false, error: d1Write.error };
-    id = d1Write.bookingId;
-  } else {
-    try {
-      const created = await prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'book:' + input.userId}))`;
-        const active = await tx.booking.count({
-          where: { userId: input.userId, isWalkIn: false, status: { in: HOLDING }, endTime: { gt: at } },
-        });
-        if (active >= (input.group?.allowActive ?? BOOKING.maxActivePerPlayer)) return null;
-        return tx.booking.create({
-          data: {
-            id: requestedId,
-            userId: input.userId,
-            deviceId: device.id,
-            startTime: start,
-            endTime: end,
-            totalPrice: new Prisma.Decimal(price),
-            status: BookingStatus.CONFIRMED,
-            confirmedAt: at,
-            locale: msgLang,
-            groupId: input.group?.id ?? null,
-          },
-          select: { id: true },
-        });
+  try {
+    const created = await (async () => {
+      const active = await prisma.booking.count({
+        where: { userId: input.userId, isWalkIn: false, status: { in: HOLDING }, endTime: { gt: at } },
       });
-      if (!created) return { ok: false, error: 'has_active' };
-      id = created.id;
-    } catch (err) {
-      // The database refuses two holds on one station at the same time (no_overlap_booking).
-      if (String(err instanceof Error ? err.message : err).includes('no_overlap_booking')) return { ok: false, error: 'taken' };
-      throw err;
-    }
+      if (active >= (input.group?.allowActive ?? BOOKING.maxActivePerPlayer)) return null;
+      return prisma.booking.create({
+        data: {
+          userId: input.userId,
+          deviceId: device.id,
+          startTime: start,
+          endTime: end,
+          totalPrice: new Prisma.Decimal(price),
+          status: BookingStatus.CONFIRMED,
+          confirmedAt: at,
+          locale: msgLang,
+          groupId: input.group?.id ?? null,
+        },
+        select: { id: true },
+      });
+    })();
+    if (!created) return { ok: false, error: 'has_active' };
+    id = created.id;
+  } catch (err) {
+    // The database refuses two holds on one station at the same time (no_overlap_booking)
+    // and a second active booking for one player (active_booking_exists).
+    const message = String(err instanceof Error ? err.message : err);
+    if (message.includes('no_overlap_booking')) return { ok: false, error: 'taken' };
+    if (message.includes('active_booking_exists')) return { ok: false, error: 'has_active' };
+    throw err;
   }
 
-  if (!d1Write) {
-    await logArena({ cafeId: device.cafe.id, userId: input.userId, actor: 'PLAYER', action: 'booking.create', details: { bookingId: id, pcNumber: input.pcNumber } });
-  }
+  await logArena({ cafeId: device.cafe.id, userId: input.userId, actor: 'PLAYER', action: 'booking.create', details: { bookingId: id, pcNumber: input.pcNumber } });
   background('booking notify', () => notifyCreated(id));
   return { ok: true, booking: { id, start: start.toISOString(), end: end.toISOString(), price: String(price) } };
 }

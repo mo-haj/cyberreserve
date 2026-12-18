@@ -1,7 +1,8 @@
 // Keeping players and owners coming back: nightly owner summary, "tell me
 // when a station frees up", ratings after a visit, followed arenas,
 // tournaments and the owner's stats. Server only.
-import { BookingStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { BookingStatus } from '@/lib/enums';
 import { prisma } from '@/lib/prisma';
 import { now, startOfDamascusDay, toDamascusParts, formatDamascusDate } from '@/lib/time';
 import { tg } from '@/lib/telegram/api';
@@ -9,7 +10,7 @@ import { siteUrl } from '@/lib/site';
 import { formatWhen, type BotLang } from '@/lib/booking/texts';
 import { ENGAGE_TEXT, whenText } from '@/lib/engage-texts';
 
-const HOLDING: BookingStatus[] = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
+const HOLDING: string[] = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
 const MIN = 60_000;
 type Keyboard = { text: string; callback_data?: string; url?: string }[][];
 
@@ -367,14 +368,20 @@ export async function joinTournament(userId: string, id: string, on: boolean): P
   }
   const ban = await prisma.arenaBan.findUnique({ where: { cafeId_userId: { cafeId: t.cafeId, userId } } });
   if (ban && (!ban.until || ban.until > now())) return 'banned';
-  // Count and insert under a lock on the tournament row, so the last seat goes once.
-  const r = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Tournament" WHERE id = ${id} FOR UPDATE`;
-    if (await tx.tournamentEntry.findUnique({ where: { tournamentId_userId: { tournamentId: id, userId } } })) return 'already' as const;
-    if ((await tx.tournamentEntry.count({ where: { tournamentId: id } })) >= t.maxPlayers) return 'full' as const;
-    await tx.tournamentEntry.create({ data: { tournamentId: id, userId } });
+  // D1 has no row locks: the count gives the friendly answer, and the
+  // TournamentEntry_capacity_insert trigger makes sure the last seat goes once.
+  const r = await (async () => {
+    if (await prisma.tournamentEntry.findUnique({ where: { tournamentId_userId: { tournamentId: id, userId } } })) return 'already' as const;
+    if ((await prisma.tournamentEntry.count({ where: { tournamentId: id } })) >= t.maxPlayers) return 'full' as const;
+    try {
+      await prisma.tournamentEntry.create({ data: { tournamentId: id, userId } });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return 'already' as const;
+      if (String(err instanceof Error ? err.message : err).includes('tournament_full')) return 'full' as const;
+      throw err;
+    }
     return 'ok' as const;
-  });
+  })();
   if (r === 'full') return 'full';
   // A new sign-up: the player gets the details (and the fee to pay at the arena) on Telegram.
   if (r === 'ok') await tellJoined(userId, id).catch(() => undefined);

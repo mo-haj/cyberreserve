@@ -9,11 +9,12 @@
 // - Demo bookings (red PCs on the live grid) are refreshed around the current
 //   time unless SEED_DEMO_BOOKINGS=false.
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { DEMO_CAFES, demoGroups, demoStations } from './demo-data';
 import { DEMO_ARENA_GAMES, GAMES, GENRES } from './games-data';
 
-const prisma = new PrismaClient();
+// The shared client: Cloudflare D1 through the gateway (D1_GATEWAY_URL + D1_GATEWAY_TOKEN).
 
 // DEPRECATED singleton, kept until Phase 1 (see schema.prisma).
 const DEFAULT_PRICING = {
@@ -126,7 +127,6 @@ async function seedGames() {
     const slugs = DEMO_ARENA_GAMES[d.slug] ?? [];
     await prisma.cafeGame.createMany({
       data: slugs.flatMap((slug) => (ids.has(slug) ? [{ cafeId: d.id, gameId: ids.get(slug)! }] : [])),
-      skipDuplicates: true,
     });
   }
 }

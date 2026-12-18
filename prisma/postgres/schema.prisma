@@ -1,11 +1,10 @@
 datasource db {
-  provider = "sqlite"
-  url      = "file:./dev.db"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 generator client {
   provider = "prisma-client-js"
-  output   = "../../generated/d1-client"
 }
 
 // NOTE: the overlap lock (no_overlap_booking) and the time-order check
@@ -13,9 +12,36 @@ generator client {
 // prisma/migrations/20260101000100_booking_constraints/migration.sql
 // Prisma cannot express them. Do not remove that migration.
 
+enum PowerStatus {
+  ONLINE
+  OFFLINE
+  UNKNOWN
+}
 
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
 
+enum LoginStatus {
+  PENDING // created by the website, waiting for /start in Telegram
+  AWAITING_CONTACT // number matched, waiting for the player to share their phone
+  CONFIRMED // verified; the website may now open a session
+  CONSUMED // the session was opened; the request can never be used again
+  FAILED // wrong number tapped; cancelled
+}
 
+enum ActorType {
+  ADMIN
+  OWNER // arena owner, acting in the owner panel or the bot
+  STAFF // arena staff
+  PLAYER
+  SYSTEM
+  AGENT
+}
 
 model User {
   id              String         @id @default(uuid())
@@ -31,16 +57,16 @@ model User {
   nickname        String?
   /// Lower-cased nickname, so "Ghost" and "ghost" cannot both exist.
   nicknameKey     String?        @unique
-  termsAcceptedAt DateTime?
+  termsAcceptedAt DateTime?      @db.Timestamptz(3)
   /// City the player lives in (key from lib/cities.ts). Opens the home page
   /// on that city and tells arena staff where the player is from.
   homeCity        String?
   isVip           Boolean        @default(false)
   strikesCount    Int            @default(0)
   isBanned        Boolean        @default(false)
-  bannedUntil     DateTime?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  bannedUntil     DateTime?      @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
   bookings        Booking[]
   auditEntries    AuditLog[]
   sessions        Session[]
@@ -66,11 +92,11 @@ model LoginRequest {
   attempts       Int         @default(0)
   /// Bot language for this sign-in: the website's language, switchable in the chat.
   locale         String      @default("ar")
-  status         String @default("PENDING")
+  status         LoginStatus @default(PENDING)
   telegramUserId String?
   userId         String?
-  createdAt      DateTime    @default(now())
-  expiresAt      DateTime
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime    @db.Timestamptz(3)
 
   user User? @relation(fields: [userId], references: [id])
 
@@ -82,8 +108,8 @@ model LoginRequest {
 model Session {
   id        String   @id
   userId    String
-  createdAt DateTime @default(now())
-  expiresAt DateTime
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -120,15 +146,15 @@ model Cafe {
   /// Subscription to the platform (site admin). subEndsAt null = not tracked yet (free).
   /// subPaused = switched off by hand. Expired or paused: online booking stops.
   subPlan        String?
-  subEndsAt      DateTime?
+  subEndsAt      DateTime?      @db.Timestamptz(3)
   subPaused      Boolean        @default(false)
   /// Owner reminders already sent for the current period (7 days before / on expiry).
-  subWarnedAt    DateTime?
-  subExpiredAt   DateTime?
+  subWarnedAt    DateTime?      @db.Timestamptz(3)
+  subExpiredAt   DateTime?      @db.Timestamptz(3)
   /// Last "nobody is on shift" alert sent to the owners.
-  noShiftAlertAt DateTime?
-  hourlyRate     Decimal
-  nightShiftRate Decimal
+  noShiftAlertAt DateTime?      @db.Timestamptz(3)
+  hourlyRate     Decimal        @db.Decimal(12, 2)
+  nightShiftRate Decimal        @db.Decimal(12, 2)
   currency       String         @default("SYP")
   coverImage     String
   /// Arena logo (square). Empty = the site shows the arena's initial.
@@ -137,8 +163,8 @@ model Cafe {
   /// Shown to search engines (site admin's choice; off until the arena is real).
   searchVisible  Boolean        @default(false)
   isDemo         Boolean        @default(false)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
   devices        Device[]
   sections       CafeSection[]
   offers         ArenaOffer[]
@@ -166,13 +192,13 @@ model ArenaOffer {
   hours       Int
   /// package: total price · rate: price per hour · percent: % off.
   kind        String   @default("package")
-  price       Decimal
+  price       Decimal  @db.Decimal(12, 2)
   /// '' = every station, otherwise PC / PS5 / PS4 / XBOX.
   stationType String   @default("")
   noteAr      String   @default("")
   noteEn      String   @default("")
   position    Int      @default(0)
-  createdAt   DateTime @default(now())
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
   cafe        Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
 
   @@index([cafeId, position])
@@ -183,7 +209,7 @@ model PlayerBadge {
   cafeId    String
   userId    String
   badge     String
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -196,10 +222,10 @@ model ArenaBan {
   cafeId    String
   userId    String
   /// null = for good.
-  until     DateTime?
+  until     DateTime? @db.Timestamptz(3)
   reason    String
   byUserId  String?
-  createdAt DateTime  @default(now())
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
   cafe      Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   user      User      @relation("ArenaBans", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -216,7 +242,7 @@ model BookingMessage {
   messageId Int
   /// "arena" (owner/staff) or "player"; "reminder" for the still-coming question.
   kind      String
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
   @@index([bookingId])
@@ -229,7 +255,7 @@ model TelegramPending {
   kind      String
   bookingId String
   text      String?
-  expiresAt DateTime
+  expiresAt DateTime @db.Timestamptz(3)
 }
 
 model CafeSection {
@@ -257,7 +283,7 @@ model StationGroup {
   id          String      @id @default(uuid())
   cafeId      String
   position    Int         @default(0)
-  type        String @default("PC")
+  type        StationType @default(PC)
   nameAr      String      @default("")
   nameEn      String      @default("")
   noteAr      String      @default("")
@@ -277,7 +303,7 @@ model StationGroup {
   chair       String      @default("")
   /// /media/<id> photo (ArenaImage kind "group"). Empty = no photo.
   imageUrl    String?
-  createdAt   DateTime    @default(now())
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
   cafe        Cafe        @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   devices     Device[]
 
@@ -285,32 +311,38 @@ model StationGroup {
 }
 
 /// What kind of station a Device is. PCs are the default.
+enum StationType {
+  PC
+  PS5
+  PS4
+  XBOX
+}
 
 model Device {
   id            String        @id @default(uuid())
   cafeId        String
   /// Station number, unique within the arena (shown per type on the site).
   pcNumber      Int
-  type          String   @default("PC")
+  type          StationType   @default(PC)
   /// Optional name, e.g. "Private PS5 room".
   label         String?
   /// Own prices; empty = the arena's hourly / night rate.
-  hourlyRate    Decimal?
-  nightRate     Decimal?
+  hourlyRate    Decimal?      @db.Decimal(12, 2)
+  nightRate     Decimal?      @db.Decimal(12, 2)
   /// LAN address (PCs, for the future in-arena agent). Consoles may have none.
   staticIp      String?
   // Physical fact only (does it answer on the LAN). Availability is derived
   // from bookings at read time; staleness is derived from lastPingAt.
-  powerStatus   String   @default("UNKNOWN")
+  powerStatus   PowerStatus   @default(UNKNOWN)
   isMaintenance Boolean       @default(false)
   /// Legacy one-line specs. Shown only when the station has no group.
   specs         String?
   /// Zone the station belongs to (specs card, VIP room...). Empty = none.
   groupId       String?
   group         StationGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
-  lastPingAt    DateTime?
+  lastPingAt    DateTime?     @db.Timestamptz(3)
   /// Removed by the arena. Kept (not deleted) because bookings point to it.
-  archivedAt    DateTime?
+  archivedAt    DateTime?     @db.Timestamptz(3)
   bookings      Booking[]
   cafe          Cafe          @relation(fields: [cafeId], references: [id])
 
@@ -326,31 +358,31 @@ model Booking {
   /// Walk-in without an account: the name the staff typed (optional).
   guestName      String?
   deviceId       String
-  startTime      DateTime
-  endTime        DateTime
-  actualStart    DateTime?
-  actualEnd      DateTime?
-  totalPrice     Decimal
-  status         String    @default("PENDING")
+  startTime      DateTime         @db.Timestamptz(3)
+  endTime        DateTime         @db.Timestamptz(3)
+  actualStart    DateTime?        @db.Timestamptz(3)
+  actualEnd      DateTime?        @db.Timestamptz(3)
+  totalPrice     Decimal          @db.Decimal(12, 2)
+  status         BookingStatus    @default(PENDING)
   snackNotes     String?
-  confirmedAt    DateTime?
-  cancelledAt    DateTime?
+  confirmedAt    DateTime?        @db.Timestamptz(3)
+  cancelledAt    DateTime?        @db.Timestamptz(3)
   /// Who cancelled: PLAYER, ARENA or SYSTEM (no answer to "still coming?").
   cancelledBy    String?
   /// Why the arena cancelled: "k:<key>" for a ready-made reason, else the owner's own words.
   cancelReason   String?
   messages       BookingMessage[]
   /// "Still coming?" sent / answered (online bookings made well ahead).
-  reminderSentAt DateTime?
-  stillComingAt  DateTime?
+  reminderSentAt DateTime?        @db.Timestamptz(3)
+  stillComingAt  DateTime?        @db.Timestamptz(3)
   /// "Rate your visit" sent after the session ended.
-  ratingAskedAt  DateTime?
+  ratingAskedAt  DateTime?        @db.Timestamptz(3)
   /// Several stations booked together (VIP group booking): same id on each.
   groupId        String?
   /// Language of the bot messages about this booking (the site language when booked).
   locale         String           @default("ar")
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
 
   user   User?          @relation(fields: [userId], references: [id])
   device Device         @relation(fields: [deviceId], references: [id])
@@ -365,7 +397,7 @@ model Booking {
 model SnackItem {
   id        String         @id @default(uuid())
   name      String
-  price     Decimal
+  price     Decimal        @db.Decimal(12, 2)
   available Boolean        @default(true)
   bookings  BookingSnack[]
 }
@@ -376,7 +408,7 @@ model BookingSnack {
   snackItemId String
   quantity    Int     @default(1)
   // Snapshot of the price at order time — menu prices change.
-  unitPrice   Decimal
+  unitPrice   Decimal @db.Decimal(12, 2)
 
   booking   Booking   @relation(fields: [bookingId], references: [id])
   snackItem SnackItem @relation(fields: [snackItemId], references: [id])
@@ -388,24 +420,24 @@ model BookingSnack {
 // logic to Cafe; do not read it in new code.
 model PricingSetting {
   id             String   @id @default("default")
-  hourlyRate     Decimal
-  nightShiftRate Decimal
+  hourlyRate     Decimal  @db.Decimal(12, 2)
+  nightShiftRate Decimal  @db.Decimal(12, 2)
   currency       String   @default("SYP")
-  updatedAt      DateTime @updatedAt
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
 }
 
 model AuditLog {
   id         String    @id @default(uuid())
-  actorType  String
+  actorType  ActorType
   actorEmail String? // Cloudflare Access email, set when actorType = ADMIN
   userId     String? // set when actorType = PLAYER
   action     String
-  details    String?
+  details    Json?
   /// The arena this entry belongs to (activity tab). Null for site-wide entries.
   cafeId     String?
   /// The shift the person was on when they did this, if any.
   shiftId    String?
-  createdAt  DateTime  @default(now())
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
 
   user User? @relation(fields: [userId], references: [id])
 
@@ -418,8 +450,8 @@ model StaffShift {
   id        String    @id @default(uuid())
   cafeId    String
   userId    String
-  startedAt DateTime  @default(now())
-  endedAt   DateTime?
+  startedAt DateTime  @default(now()) @db.Timestamptz(3)
+  endedAt   DateTime? @db.Timestamptz(3)
   /// Started by itself: the person pressed a floor button without starting a shift.
   autoStarted Boolean @default(false)
   cafe      Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
@@ -441,7 +473,7 @@ model Game {
   /// Set for a game an arena owner added themselves: only that arena sees it.
   ownerCafeId String?
   ownerCafe   Cafe?      @relation("CustomGames", fields: [ownerCafeId], references: [id], onDelete: Cascade)
-  createdAt   DateTime   @default(now())
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
   cafes       CafeGame[]
 
   @@index([ownerCafeId])
@@ -458,14 +490,18 @@ model CafeGame {
   @@index([gameId])
 }
 
+enum ArenaRole {
+  OWNER // everything, including prices and staff
+  STAFF // stations and walk-ins only
+}
 
 /// Who may manage an arena in the owner panel (/manage). Added with
 /// scripts/add-owner.ts by the site owner.
 model ArenaMember {
   cafeId    String
   userId    String
-  role      String @default("OWNER")
-  createdAt DateTime  @default(now())
+  role      ArenaRole @default(OWNER)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
   cafe      Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -481,7 +517,7 @@ model ArenaImage {
   kind      String // "logo" | "cover" | "group"
   mime      String
   data      Bytes
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
 
   @@index([cafeId, kind])
@@ -494,8 +530,8 @@ model FreeWatch {
   userId      String
   /// PC / PS5 / ...; "" = any station.
   stationType String   @default("")
-  expiresAt   DateTime
-  createdAt   DateTime @default(now())
+  expiresAt   DateTime @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
   cafe        Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -512,7 +548,7 @@ model ArenaReview {
   stars     Int
   comment   String?
   hidden    Boolean  @default(false)
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -526,15 +562,15 @@ model Tournament {
   titleAr    String
   titleEn    String
   game       String
-  startsAt   DateTime
+  startsAt   DateTime          @db.Timestamptz(3)
   maxPlayers Int
   /// Entry fee in the arena currency; 0 = free.
-  fee        Decimal           @default(0)
+  fee        Decimal           @default(0) @db.Decimal(12, 2)
   prizeAr    String            @default("")
   prizeEn    String            @default("")
   noteAr     String            @default("")
   noteEn     String            @default("")
-  createdAt  DateTime          @default(now())
+  createdAt  DateTime          @default(now()) @db.Timestamptz(3)
   cafe       Cafe              @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   entries    TournamentEntry[]
 
@@ -544,7 +580,7 @@ model Tournament {
 model TournamentEntry {
   tournamentId String
   userId       String
-  createdAt    DateTime   @default(now())
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
   tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -556,7 +592,7 @@ model TournamentEntry {
 model ArenaFollow {
   cafeId    String
   userId    String
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -584,8 +620,8 @@ model ArenaRequest {
   /// The arena created on approval, or the admin's reason when declined.
   cafeSlug   String?
   reply      String?
-  createdAt  DateTime @default(now())
-  decidedAt  DateTime?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  decidedAt  DateTime? @db.Timestamptz(3)
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status, createdAt])
@@ -595,5 +631,5 @@ model ArenaRequest {
 /// Once-a-day jobs that must run exactly once (e.g. "admin-report:2026-11-25").
 model JobRun {
   key    String   @id
-  doneAt DateTime @default(now())
+  doneAt DateTime @default(now()) @db.Timestamptz(3)
 }

@@ -123,10 +123,13 @@ export async function approveRequest(adminId: string, id: string): Promise<{ ok:
   const r = await prisma.arenaRequest.findUnique({ where: { id } });
   if (!r || r.status !== 'PENDING') return { ok: false, error: 'not_found' };
   const slug = await freeSlug(slugify(r.nameEn));
-  const created = await prisma.$transaction(async (tx) => {
-    const claimed = await tx.arenaRequest.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'APPROVED', cafeSlug: slug, decidedAt: now() } });
-    if (claimed.count !== 1) return false;
-    const cafe = await tx.cafe.create({
+  // D1 has no real transactions: claim the request first (only one click wins),
+  // and put it back to PENDING if creating the arena then fails.
+  const claimed = await prisma.arenaRequest.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'APPROVED', cafeSlug: slug, decidedAt: now() } });
+  if (claimed.count !== 1) return { ok: false, error: 'not_found' };
+  let cafeId: string | null = null;
+  try {
+    const cafe = await prisma.cafe.create({
       data: {
         slug,
         nameAr: r.nameAr,
@@ -147,11 +150,14 @@ export async function approveRequest(adminId: string, id: string): Promise<{ ok:
       },
       select: { id: true },
     });
-    await tx.arenaMember.create({ data: { cafeId: cafe.id, userId: r.userId, role: 'OWNER' } });
-    await tx.auditLog.create({ data: { actorType: 'ADMIN', userId: adminId, action: 'admin.request.approve', details: { request: id, arena: slug } } });
-    return true;
-  });
-  if (!created) return { ok: false, error: 'not_found' };
+    cafeId = cafe.id;
+    await prisma.arenaMember.create({ data: { cafeId: cafe.id, userId: r.userId, role: 'OWNER' } });
+  } catch (err) {
+    if (cafeId) await prisma.cafe.delete({ where: { id: cafeId } }).catch(() => undefined);
+    await prisma.arenaRequest.update({ where: { id }, data: { status: 'PENDING', cafeSlug: null, decidedAt: null } }).catch(() => undefined);
+    throw err;
+  }
+  await prisma.auditLog.create({ data: { actorType: 'ADMIN', userId: adminId, action: 'admin.request.approve', details: JSON.stringify({ request: id, arena: slug }) } });
   const site = siteUrl();
   await tellRequester(
     r.userId,
@@ -165,7 +171,7 @@ export async function declineRequest(adminId: string, id: string, reason: string
   const r = await prisma.arenaRequest.findUnique({ where: { id }, select: { userId: true, nameAr: true } });
   const done = await prisma.arenaRequest.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'DECLINED', reply: reason.trim().slice(0, 300) || null, decidedAt: now() } });
   if (done.count !== 1 || !r) return false;
-  await prisma.auditLog.create({ data: { actorType: 'ADMIN', userId: adminId, action: 'admin.request.decline', details: { request: id } } });
+  await prisma.auditLog.create({ data: { actorType: 'ADMIN', userId: adminId, action: 'admin.request.decline', details: JSON.stringify({ request: id }) } });
   await tellRequester(r.userId, `لم نتمكن من قبول طلب «${r.nameAr}» حاليًا.${reason.trim() ? `\n\nالسبب: ${reason.trim()}` : ''}\n\nيمكنك التواصل معنا أو إرسال طلب جديد لاحقًا.`);
   return true;
 }

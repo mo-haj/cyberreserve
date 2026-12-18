@@ -4,10 +4,10 @@
 //   docker compose exec web node node_modules/tsx/dist/cli.mjs scripts/add-owner.ts <arena-slug> <phone> [OWNER|STAFF]
 //   docker compose exec web node node_modules/tsx/dist/cli.mjs scripts/add-owner.ts <arena-slug> <phone> REMOVE
 //
-// Self-contained (no "@/" imports) so it runs with plain tsx in the image.
-import { PrismaClient } from '@prisma/client';
+// Needs D1_GATEWAY_URL and D1_GATEWAY_TOKEN in the environment.
+import { prisma } from '../lib/prisma';
 
-const prisma = new PrismaClient();
+// The shared client: Cloudflare D1 through the gateway (D1_GATEWAY_URL + D1_GATEWAY_TOKEN).
 
 function normalizePhone(raw: string): string | null {
   let digits = raw.replace(/[^\d]/g, '');
@@ -54,7 +54,7 @@ async function main() {
     create: { cafeId: cafe.id, userId: user.id, role: role as 'OWNER' | 'STAFF' },
   });
   await prisma.auditLog.create({
-    data: { actorType: 'SYSTEM', action: 'arena.member.set', details: { arena: slug, userId: user.id, role } },
+    data: { actorType: 'SYSTEM', action: 'arena.member.set', details: JSON.stringify({ arena: slug, userId: user.id, role }) },
   });
   console.log(`${user.nickname ?? user.name} is now ${role} of ${cafe.nameEn}. They can open /admin after signing in.`);
 }

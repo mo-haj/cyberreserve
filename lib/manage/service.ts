@@ -1,7 +1,8 @@
 // Owner panel: who may manage which arena, what the panel shows, and how each
 // action changes the database. Server only. Every action is checked against
 // the member's role and written to the audit log.
-import { ArenaRole, BookingStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { ArenaRole, BookingStatus } from '@/lib/enums';
 import { prisma } from '@/lib/prisma';
 import { formatDamascusTime, now } from '@/lib/time';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,8 @@ import { normalizePhone } from '@/lib/telegram/logic';
 import { activeBan, arenaBookings, banPlayer, markByArena, unbanPlayer } from '@/lib/booking/service';
 import { tg } from '@/lib/telegram/api';
 import { GROUP_SELECT } from '@/lib/cafes';
-import { endShift, logArena, openShift, startShift } from '@/lib/activity';
+import { endShift, logArena, openShift, startShift, type JsonValue } from '@/lib/activity';
+import type { StationType } from '@/lib/availability';
 import { ownerTournaments, setReviewHidden, tellFollowers } from '@/lib/engage';
 import { ENGAGE_TEXT, whenText } from '@/lib/engage-texts';
 import { background } from '@/lib/background';
@@ -43,7 +45,7 @@ export async function getMembership(user: Who, slug: string): Promise<Membership
     where: { userId: user.id, cafe: { slug } },
     select: { role: true, cafe: { select: { id: true, slug: true } } },
   });
-  return m ? { cafeId: m.cafe.id, slug: m.cafe.slug, role: m.role, superAdmin: false } : null;
+  return m ? { cafeId: m.cafe.id, slug: m.cafe.slug, role: m.role as ArenaRole, superAdmin: false } : null;
 }
 
 /** Arenas on the dashboard: their own for owners and staff, all of them for the super admin. */
@@ -108,11 +110,22 @@ export async function createArena(input: NewArena, userId: string): Promise<{ ok
       isPublished: false,
     },
   });
-  await prisma.auditLog.create({ data: { actorType: 'ADMIN', userId, action: 'admin.arena.create', details: { arena: input.slug } } });
+  await prisma.auditLog.create({ data: { actorType: 'ADMIN', userId, action: 'admin.arena.create', details: JSON.stringify({ arena: input.slug }) } });
   return { ok: true, slug: input.slug };
 }
 
-const HOLDING: BookingStatus[] = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
+/**
+ * A game with this name, ignoring upper/lower case. D1 (SQLite) compares text
+ * case-sensitively and Prisma has no `mode: 'insensitive'` there, so compare here.
+ */
+async function findGameByName(name: string, owners: Prisma.GameWhereInput[]): Promise<{ id: string } | null> {
+  const key = name.toLowerCase();
+  const games = await prisma.game.findMany({ where: { OR: owners }, select: { id: true, name: true } });
+  const hit = games.find((g) => g.name.toLowerCase() === key);
+  return hit ? { id: hit.id } : null;
+}
+
+const HOLDING: string[] = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
 
 export interface ManageStation {
   pcNumber: number;
@@ -168,9 +181,10 @@ export async function findPlayers(cafeId: string, q: string): Promise<PlayerPick
             text
               ? {
                   OR: [
-                    { nickname: { contains: text, mode: 'insensitive' } },
-                    { fullName: { contains: text, mode: 'insensitive' } },
-                    { name: { contains: text, mode: 'insensitive' } },
+                    // SQLite LIKE (what `contains` becomes on D1) already ignores case for Latin letters.
+                    { nickname: { contains: text } },
+                    { fullName: { contains: text } },
+                    { name: { contains: text } },
                   ],
                 }
               : {},
@@ -272,7 +286,7 @@ export async function getManageData(cafeId: string, viewer: { role: 'OWNER' | 'S
   const badgeOf = new Map((await prisma.playerBadge.findMany({ where: { cafeId }, select: { userId: true, badge: true } })).map((b) => [b.userId, b.badge]));
   const stations: ManageStation[] = cafe.devices.map((d) => ({
     pcNumber: d.pcNumber,
-    type: d.type,
+    type: d.type as StationType,
     label: d.label ?? '',
     specs: d.specs ?? '',
     groupId: d.groupId ?? '',
@@ -313,7 +327,7 @@ export async function getManageData(cafeId: string, viewer: { role: 'OWNER' | 'S
     images: { logo: cafe.logoImage, cover: cafe.coverImage },
     stations,
     groups: cafe.stationGroups.map(
-      (g): ManageGroup => ({ ...g, stations: stations.filter((s) => s.groupId === g.id).map((s) => s.pcNumber) }),
+      (g): ManageGroup => ({ ...g, type: g.type as StationType, stations: stations.filter((s) => s.groupId === g.id).map((s) => s.pcNumber) }),
     ),
     games: { selected: cafe.games.map((g) => g.game.slug), catalogue },
     isPublished: cafe.isPublished,
@@ -410,7 +424,7 @@ export async function runAction(
   const at = now();
   const { cafeId } = member;
 
-  const audit = (details: Prisma.InputJsonValue) =>
+  const audit = (details: JsonValue) =>
     logArena({ cafeId, userId, actor: member.superAdmin ? 'ADMIN' : member.role, action: `manage.${input.action}`, details });
 
   switch (input.action) {
@@ -878,10 +892,7 @@ export async function runAction(
     case 'addGame': {
       const name = input.name.replace(/\s+/g, ' ').trim();
       // Already in the shared list or added before: just tick it.
-      const same = await prisma.game.findFirst({
-        where: { name: { equals: name, mode: 'insensitive' }, OR: [{ ownerCafeId: null }, { ownerCafeId: cafeId }] },
-        select: { id: true },
-      });
+      const same = await findGameByName(name, [{ ownerCafeId: null }, { ownerCafeId: cafeId }]);
       const genre = GENRES[input.genre];
       const id =
         same?.id ??
@@ -904,7 +915,7 @@ export async function runAction(
     case 'promoteGame': {
       const game = await prisma.game.findFirst({ where: { slug: input.slug, ownerCafeId: cafeId }, select: { id: true, name: true } });
       if (!game) return fail('not_found', 404);
-      const twin = await prisma.game.findFirst({ where: { ownerCafeId: null, name: { equals: game.name, mode: 'insensitive' } }, select: { id: true } });
+      const twin = await findGameByName(game.name, [{ ownerCafeId: null }]);
       if (twin) {
         // Already in the shared list under the same name: keep that one, move this arena over.
         await prisma.$transaction([

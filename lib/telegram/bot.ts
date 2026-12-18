@@ -16,7 +16,7 @@
 // Every message from the player gets a reply, so the chat never goes silent.
 
 import { z } from 'zod';
-import { LoginStatus } from '@prisma/client';
+import { LoginStatus } from '@/lib/enums';
 import { prisma } from '@/lib/prisma';
 import { now } from '@/lib/time';
 import { sendHtml, sendText, tg } from '@/lib/telegram/api';
@@ -542,7 +542,7 @@ async function onContact(
     return created.id;
   });
   if (userId === 'locked') {
-    await prisma.auditLog.create({ data: { actorType: 'SYSTEM', action: 'login.phone_locked', details: { telegram: telegramChatId } } }).catch(() => undefined);
+    await prisma.auditLog.create({ data: { actorType: 'SYSTEM', action: 'login.phone_locked', details: JSON.stringify({ telegram: telegramChatId }) } }).catch(() => undefined);
     await sendText(chatId, t.phoneLocked, REMOVE_KEYBOARD);
     return;
   }

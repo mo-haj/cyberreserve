@@ -1,8 +1,11 @@
+// prisma/schema.prisma is GENERATED from prisma/postgres/schema.prisma (the old
+// Neon/Postgres schema, kept for rollback). Edit the Postgres file, then run
+// `npm run db:d1:schema`. The app talks to Cloudflare D1 through @prisma/adapter-d1.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const sourcePath = fileURLToPath(new URL('../schema.prisma', import.meta.url));
-const outputPath = fileURLToPath(new URL('./schema.prisma', import.meta.url));
+const sourcePath = fileURLToPath(new URL('../postgres/schema.prisma', import.meta.url));
+const outputPath = fileURLToPath(new URL('../schema.prisma', import.meta.url));
 let schema = readFileSync(sourcePath, 'utf8');
 
 schema = schema.replace('provider = "postgresql"', 'provider = "sqlite"');
@@ -41,7 +44,7 @@ for (const enumValue of [
 
 schema = schema.replace(
   'generator client {\n  provider = "prisma-client-js"\n}',
-  'generator client {\n  provider = "prisma-client-js"\n  output   = "../../generated/d1-client"\n}',
+  'generator client {\n  provider        = "prisma-client-js"\n  previewFeatures = ["driverAdapters"]\n}',
 );
 
 if (schema.includes('provider = "postgresql"') || schema.includes('@db.') || schema.includes('enum ')) {
@@ -56,7 +59,7 @@ try {
 
 if (currentSchema !== schema) {
   writeFileSync(outputPath, schema);
-  process.stdout.write('Generated isolated SQLite schema from prisma/schema.prisma.\n');
+  process.stdout.write('Generated prisma/schema.prisma (D1/SQLite) from prisma/postgres/schema.prisma.\n');
 } else {
-  process.stdout.write('Isolated SQLite schema is current.\n');
+  process.stdout.write('prisma/schema.prisma (D1/SQLite) is current.\n');
 }

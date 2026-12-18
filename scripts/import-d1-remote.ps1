@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Refusing to write import SQL outside the gitig
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $chunks = @(Get-ChildItem -LiteralPath $importDir -File -Filter '*.sql' | Where-Object Name -Match '^\d{4}\.sql$' | Sort-Object Name)
-$expectedTables = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path $repoRoot 'prisma/d1/schema.prisma')), '(?m)^model\s+([A-Za-z0-9_]+)') | ForEach-Object { $_.Groups[1].Value })
+$expectedTables = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path $repoRoot 'prisma/schema.prisma')), '(?m)^model\s+([A-Za-z0-9_]+)') | ForEach-Object { $_.Groups[1].Value })
 $manifestTables = @($manifest.tables | ForEach-Object { [string]$_.name })
 if ($expectedTables.Count -ne 29 -or $manifestTables.Count -ne 29 -or $chunks.Count -eq 0) { throw 'The D1 import manifest is incomplete.' }
 if (@($manifestTables | Where-Object { $_ -notin $expectedTables }).Count -gt 0 -or @($expectedTables | Where-Object { $_ -notin $manifestTables }).Count -gt 0) { throw 'The import manifest does not match the D1 model allowlist.' }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const schemaFile = path.join(root, 'prisma/d1/schema.prisma');
+const schemaFile = path.join(root, 'prisma/schema.prisma');
 const migrationFile = path.join(root, 'prisma/d1/migrations/0001_init.sql');
 const outputDir = path.join(root, 'backups/d1-import');
 const container = 'cyberreserve-d1-restore-20261217';

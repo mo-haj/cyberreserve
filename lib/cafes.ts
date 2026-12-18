@@ -3,7 +3,8 @@
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { BookingStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { BookingStatus } from '@/lib/enums';
 import { prisma } from '@/lib/prisma';
 import { ratings } from '@/lib/engage';
 import { hoursLabel, isOpenAt } from '@/lib/hours';
@@ -105,7 +106,7 @@ export interface CafeLive {
   pcs: PcView[];
 }
 
-const HOLDING: BookingStatus[] = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
+const HOLDING: string[] = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
 
 // Preview mode (PREVIEW_MODE=1, see lib/preview.ts) serves the demo cafes from
 // prisma/demo-data.ts without a database. Never set it in production.
@@ -136,8 +137,10 @@ function deviceQuery(at: Date) {
   } as const;
 }
 
-type DeviceRow = Omit<DeviceInput, 'hourlyRate' | 'nightRate'> & {
-  group: Parameters<typeof groupSummary>[0] | null;
+// D1 stores the station type as text; the database trigger keeps it to the four known values.
+type DeviceRow = Omit<DeviceInput, 'hourlyRate' | 'nightRate' | 'type'> & {
+  type: string;
+  group: (Omit<Parameters<typeof groupSummary>[0], 'type'> & { type: string }) | null;
   hourlyRate: Prisma.Decimal | null;
   nightRate: Prisma.Decimal | null;
   bookings: BookingInput[];
@@ -201,8 +204,9 @@ function viewsFrom(devices: DeviceRow[], cafe: CafeRates, at: Date): PcView[] {
   return derivePcViews(
     devices.map(({ group, ...d }) => ({
       ...d,
+      type: d.type as StationType,
       // The group's hardware wins; the old one-line specs are the fallback.
-      specs: (group && groupSummary(group)) || d.specs,
+      specs: (group && groupSummary({ ...group, type: group.type as StationType })) || d.specs,
       hourlyRate: (d.hourlyRate ?? cafe.hourlyRate).toFixed(0),
       nightRate: (d.nightRate ?? cafe.nightShiftRate).toFixed(0),
     })),
@@ -300,7 +304,7 @@ export async function getCafe(slug: string): Promise<CafeDetail | null> {
       imageUrl: s.imageUrl,
     })),
     offers: c.offers.map(offerView),
-    groups: c.stationGroups,
+    groups: c.stationGroups.map((g) => ({ ...g, type: g.type as StationType })),
     pcs,
     counts: countStatuses(pcs),
     games: gamesFrom(c.games),

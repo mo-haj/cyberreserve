@@ -2,7 +2,7 @@
 
 import { isSuperAdminTelegram } from '@/lib/auth/admin';
 import { cookies } from 'next/headers';
-import { LoginStatus } from '@prisma/client';
+import { LoginStatus } from '@/lib/enums';
 import { prisma } from '@/lib/prisma';
 import { now } from '@/lib/time';
 import { isProfileComplete } from '@/lib/profile';

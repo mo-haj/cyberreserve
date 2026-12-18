@@ -3,7 +3,8 @@
 // only. Owners and staff never get it. Built with pdf-lib (pure JavaScript, no
 // browser), so it stays light on Vercel; its built-in font has no Arabic, so
 // every text is English and Arabic-only player names show as "***123".
-import { BookingStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { BookingStatus } from '@/lib/enums';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
 import { adminTelegramIds } from '@/lib/auth/admin';
 import { CITIES } from '@/lib/cities';
