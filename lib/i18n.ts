@@ -128,7 +128,7 @@ const ar = {
   },
   station: {
     name: (type: string, n: number) => (type === 'PC' ? `جهاز ${n}` : `${type === 'XBOX' ? 'Xbox' : type} ${n}`),
-    typeTitle: { PC: 'أجهزة الكمبيوتر', PS5: 'PlayStation 5', PS4: 'PlayStation 4', XBOX: 'Xbox' } as Record<string, string>,
+    typeTitle: { PC: 'أجهزة الكمبيوتر', PS5: 'PlayStation 5', PS4: 'PlayStation 4', XBOX: 'Xbox', CONSOLE: 'أجهزة الكونسول' } as Record<string, string>,
     typeShort: { PC: 'PC', PS5: 'PS5', PS4: 'PS4', XBOX: 'Xbox' } as Record<string, string>,
     rate: 'السعر',
     perHour: (p: string) => `${p} ل.س / ساعة`,
@@ -526,7 +526,7 @@ const en: Dict = {
   },
   station: {
     name: (type: string, n: number) => (type === 'PC' ? `PC ${n}` : `${type === 'XBOX' ? 'Xbox' : type} ${n}`),
-    typeTitle: { PC: 'PCs', PS5: 'PlayStation 5', PS4: 'PlayStation 4', XBOX: 'Xbox' } as Record<string, string>,
+    typeTitle: { PC: 'PCs', PS5: 'PlayStation 5', PS4: 'PlayStation 4', XBOX: 'Xbox', CONSOLE: 'Consoles' } as Record<string, string>,
     typeShort: { PC: 'PC', PS5: 'PS5', PS4: 'PS4', XBOX: 'Xbox' } as Record<string, string>,
     rate: 'Price',
     perHour: (p: string) => `${p} SYP / hour`,

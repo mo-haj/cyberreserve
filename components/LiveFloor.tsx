@@ -123,9 +123,12 @@ export default function LiveFloor({
   const pc = selected === null ? null : data.pcs.find((p) => p.pcNumber === selected) ?? null;
   // One group per zone (Main hall, VIP...) or, for stations without a zone,
   // per type (PCs, PS5...), in the order the server sends.
-  // The small home preview keeps one grid (icons still show the type).
+  // The small home preview has just two groups: PCs, then all consoles together.
   const groups: { key: string; type: string; zone: GroupView | null; pcs: PcView[] }[] = compact
-    ? [{ key: 'ALL', type: 'ALL', zone: null, pcs: data.pcs }]
+    ? [
+        { key: 'PC', type: 'PC', zone: null, pcs: data.pcs.filter((p) => p.type === 'PC') },
+        { key: 'CONSOLE', type: 'CONSOLE', zone: null, pcs: data.pcs.filter((p) => p.type !== 'PC') },
+      ].filter((g) => g.pcs.length > 0)
     : [];
   for (const p of compact ? [] : data.pcs) {
     const zone = (p.groupId && zones.find((z) => z.id === p.groupId)) || null;
@@ -136,7 +139,7 @@ export default function LiveFloor({
   }
   // Keep a type's zones together, VIP after the normal ones.
   const typeOrder: string[] = [...new Set(data.pcs.map((p) => p.type as string))];
-  groups.sort((a, b) => typeOrder.indexOf(a.type) - typeOrder.indexOf(b.type) || Number(!!a.zone?.isVip) - Number(!!b.zone?.isVip));
+  if (!compact) groups.sort((a, b) => typeOrder.indexOf(a.type) - typeOrder.indexOf(b.type) || Number(!!a.zone?.isVip) - Number(!!b.zone?.isVip));
   const order = new Map(data.pcs.map((p, i) => [p.pcNumber, i]));
   const vipZones = new Set(zones.filter((z) => z.isVip).map((z) => z.id));
   // "Book any station of this group": the player picks a time, the server a station.
