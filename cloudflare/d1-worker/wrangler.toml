@@ -1,0 +1,9 @@
+name = "cyberreserve-d1-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-12-18"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cyberreserve_l3ib"
+database_id = "59e27070-3d4e-4950-8315-0824a276876a"
+migrations_dir = "../../prisma/d1/migrations"

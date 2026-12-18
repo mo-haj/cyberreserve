@@ -15,6 +15,12 @@ build.log
 cyberreserve-fix*/
 *.zip
 .vercel
+.dev.vars
+.wrangler
+.wrangler-config/
+
+# Generated Prisma client for the isolated Cloudflare D1 schema prototype.
+generated/d1-client/
 
 # Not needed in the repository (kept on this PC only)
 components/CafeCards.tsx

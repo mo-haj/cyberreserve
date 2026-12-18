@@ -1,0 +1,12 @@
+{
+  "name": "cyberreserve-d1-gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "types": "wrangler types"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}

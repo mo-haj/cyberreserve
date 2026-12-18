@@ -1,0 +1,599 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/d1-client"
+}
+
+// NOTE: the overlap lock (no_overlap_booking) and the time-order check
+// (booking_time_order) live in a raw SQL migration, not in this file:
+// prisma/migrations/20260101000100_booking_constraints/migration.sql
+// Prisma cannot express them. Do not remove that migration.
+
+
+
+
+
+model User {
+  id              String         @id @default(uuid())
+  name            String
+  email           String?        @unique
+  phone           String?        @unique
+  telegramChatId  String?        @unique
+  /// Language the player picked for the bot with /language ("ar" | "en"); null = follow the website.
+  botLocale       String?
+  /// Real full name, for the arena staff. Set on the profile page.
+  fullName        String?
+  /// Player name shown to arenas and other players.
+  nickname        String?
+  /// Lower-cased nickname, so "Ghost" and "ghost" cannot both exist.
+  nicknameKey     String?        @unique
+  termsAcceptedAt DateTime?
+  /// City the player lives in (key from lib/cities.ts). Opens the home page
+  /// on that city and tells arena staff where the player is from.
+  homeCity        String?
+  isVip           Boolean        @default(false)
+  strikesCount    Int            @default(0)
+  isBanned        Boolean        @default(false)
+  bannedUntil     DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  bookings        Booking[]
+  auditEntries    AuditLog[]
+  sessions        Session[]
+  loginRequests   LoginRequest[]
+  arenas          ArenaMember[]
+  badges          PlayerBadge[]
+  arenaBans       ArenaBan[]     @relation("ArenaBans")
+  shifts          StaffShift[]
+  freeWatches     FreeWatch[]
+  reviews         ArenaReview[]
+  tournamentEntries TournamentEntry[]
+  follows         ArenaFollow[]
+  arenaRequests   ArenaRequest[]
+}
+
+// One "Sign in with Telegram" attempt. The browser holds a secret token (only
+// its SHA-256 is stored, as id); Telegram only ever sees shortId.
+model LoginRequest {
+  id             String      @id
+  shortId        String      @unique
+  code           Int
+  /// Wrong codes typed in Telegram; the request fails at 3.
+  attempts       Int         @default(0)
+  /// Bot language for this sign-in: the website's language, switchable in the chat.
+  locale         String      @default("ar")
+  status         String @default("PENDING")
+  telegramUserId String?
+  userId         String?
+  createdAt      DateTime    @default(now())
+  expiresAt      DateTime
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([telegramUserId, status])
+  @@index([expiresAt])
+}
+
+// A signed-in browser. The cookie holds a random token; only its SHA-256 is stored.
+model Session {
+  id        String   @id
+  userId    String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// A gaming cafe listed on the platform. Demo cafes (isDemo) are owned by the
+// seed script and refreshed on every start; real cafes are never touched by it.
+model Cafe {
+  id             String         @id @default(uuid())
+  slug           String         @unique
+  nameEn         String
+  nameAr         String
+  /// Key from lib/cities.ts, e.g. "damascus", "aleppo".
+  city           String         @default("damascus")
+  areaEn         String
+  areaAr         String
+  addressEn      String
+  addressAr      String
+  /// Map pin (WGS84). Empty = no map on the arena page.
+  latitude       Float?
+  longitude      Float?
+  taglineEn      String
+  taglineAr      String
+  hoursEn        String
+  hoursAr        String
+  /// Opening hours in minutes after midnight (Damascus). Both null = not set;
+  /// open == close = open 24 hours; close < open = past midnight.
+  openMin        Int?
+  closeMin       Int?
+  /// Damascus date (YYYY-MM-DD) of the last nightly summary sent to the owners.
+  summarySentOn  String?
+  /// Subscription to the platform (site admin). subEndsAt null = not tracked yet (free).
+  /// subPaused = switched off by hand. Expired or paused: online booking stops.
+  subPlan        String?
+  subEndsAt      DateTime?
+  subPaused      Boolean        @default(false)
+  /// Owner reminders already sent for the current period (7 days before / on expiry).
+  subWarnedAt    DateTime?
+  subExpiredAt   DateTime?
+  /// Last "nobody is on shift" alert sent to the owners.
+  noShiftAlertAt DateTime?
+  hourlyRate     Decimal
+  nightShiftRate Decimal
+  currency       String         @default("SYP")
+  coverImage     String
+  /// Arena logo (square). Empty = the site shows the arena's initial.
+  logoImage      String?
+  isPublished    Boolean        @default(true)
+  /// Shown to search engines (site admin's choice; off until the arena is real).
+  searchVisible  Boolean        @default(false)
+  isDemo         Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  devices        Device[]
+  sections       CafeSection[]
+  offers         ArenaOffer[]
+  playerBadges   PlayerBadge[]
+  bans           ArenaBan[]
+  games          CafeGame[]
+  customGames    Game[]         @relation("CustomGames")
+  stationGroups  StationGroup[]
+  members        ArenaMember[]
+  images         ArenaImage[]
+  shifts         StaffShift[]
+  freeWatches    FreeWatch[]
+  reviews        ArenaReview[]
+  tournaments    Tournament[]
+  followers      ArenaFollow[]
+
+  @@index([city])
+}
+
+// Photo + text blocks shown on a cafe's page, alternating left/right.
+/// An offer: a package (5 h for 600), a cheaper hour from N hours, or % off from N hours.
+model ArenaOffer {
+  id          String   @id @default(uuid())
+  cafeId      String
+  hours       Int
+  /// package: total price · rate: price per hour · percent: % off.
+  kind        String   @default("package")
+  price       Decimal
+  /// '' = every station, otherwise PC / PS5 / PS4 / XBOX.
+  stationType String   @default("")
+  noteAr      String   @default("")
+  noteEn      String   @default("")
+  position    Int      @default(0)
+  createdAt   DateTime @default(now())
+  cafe        Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, position])
+}
+
+/// A badge an arena gives one of its players: "loyal" or "vip".
+model PlayerBadge {
+  cafeId    String
+  userId    String
+  badge     String
+  createdAt DateTime @default(now())
+  cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cafeId, userId])
+  @@index([userId])
+}
+
+/// A player an arena does not accept bookings from, until a time or for good.
+model ArenaBan {
+  cafeId    String
+  userId    String
+  /// null = for good.
+  until     DateTime?
+  reason    String
+  byUserId  String?
+  createdAt DateTime  @default(now())
+  cafe      Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user      User      @relation("ArenaBans", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cafeId, userId])
+  @@index([userId])
+}
+
+/// A Telegram message the bot sent about a booking, so it can be edited later
+/// (cancelled, arrived...).
+model BookingMessage {
+  id        String   @id @default(uuid())
+  bookingId String
+  chatId    String
+  messageId Int
+  /// "arena" (owner/staff) or "player"; "reminder" for the still-coming question.
+  kind      String
+  createdAt DateTime @default(now())
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+}
+
+/// The bot waits for a typed answer from this chat (e.g. a cancel reason).
+model TelegramPending {
+  chatId    String   @id
+  /// "cancel_reason": waiting for the typed reason; "cancel_confirm": reason in `text`, waiting for yes/no.
+  kind      String
+  bookingId String
+  text      String?
+  expiresAt DateTime
+}
+
+model CafeSection {
+  id       String @id @default(uuid())
+  cafeId   String
+  position Int
+  titleEn  String
+  titleAr  String
+  bodyEn   String
+  bodyAr   String
+  /// /media/<id> photo uploaded by the owner, or a demo picture. Empty = text-only post.
+  imageUrl String @default("")
+  /// Kept for later: not on the arena page until shown again.
+  hidden   Boolean @default(false)
+
+  cafe Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@unique([cafeId, position])
+}
+
+/// A zone of stations with the same hardware, shown as a card on the arena
+/// page: "Main hall", "VIP room". Hardware names are written as the owner
+/// types them (usually Latin, e.g. "RTX 4070"). Empty field = not shown.
+model StationGroup {
+  id          String      @id @default(uuid())
+  cafeId      String
+  position    Int         @default(0)
+  type        String @default("PC")
+  nameAr      String      @default("")
+  nameEn      String      @default("")
+  noteAr      String      @default("")
+  noteEn      String      @default("")
+  isVip       Boolean     @default(false)
+  cpu         String      @default("")
+  gpu         String      @default("")
+  ram         String      @default("")
+  storage     String      @default("")
+  /// PCs: monitor ("27\" 1440p"); consoles: the TV ("55\" 4K").
+  screen      String      @default("")
+  refreshHz   Int?
+  controllers Int?
+  keyboard    String      @default("")
+  mouse       String      @default("")
+  headset     String      @default("")
+  chair       String      @default("")
+  /// /media/<id> photo (ArenaImage kind "group"). Empty = no photo.
+  imageUrl    String?
+  createdAt   DateTime    @default(now())
+  cafe        Cafe        @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  devices     Device[]
+
+  @@index([cafeId, position])
+}
+
+/// What kind of station a Device is. PCs are the default.
+
+model Device {
+  id            String        @id @default(uuid())
+  cafeId        String
+  /// Station number, unique within the arena (shown per type on the site).
+  pcNumber      Int
+  type          String   @default("PC")
+  /// Optional name, e.g. "Private PS5 room".
+  label         String?
+  /// Own prices; empty = the arena's hourly / night rate.
+  hourlyRate    Decimal?
+  nightRate     Decimal?
+  /// LAN address (PCs, for the future in-arena agent). Consoles may have none.
+  staticIp      String?
+  // Physical fact only (does it answer on the LAN). Availability is derived
+  // from bookings at read time; staleness is derived from lastPingAt.
+  powerStatus   String   @default("UNKNOWN")
+  isMaintenance Boolean       @default(false)
+  /// Legacy one-line specs. Shown only when the station has no group.
+  specs         String?
+  /// Zone the station belongs to (specs card, VIP room...). Empty = none.
+  groupId       String?
+  group         StationGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  lastPingAt    DateTime?
+  /// Removed by the arena. Kept (not deleted) because bookings point to it.
+  archivedAt    DateTime?
+  bookings      Booking[]
+  cafe          Cafe          @relation(fields: [cafeId], references: [id])
+
+  // PC numbers and LAN addresses are unique within one cafe, not globally.
+  @@unique([cafeId, pcNumber])
+  @@unique([cafeId, staticIp])
+}
+
+model Booking {
+  id             String           @id @default(uuid())
+  userId         String?
+  isWalkIn       Boolean          @default(false)
+  /// Walk-in without an account: the name the staff typed (optional).
+  guestName      String?
+  deviceId       String
+  startTime      DateTime
+  endTime        DateTime
+  actualStart    DateTime?
+  actualEnd      DateTime?
+  totalPrice     Decimal
+  status         String    @default("PENDING")
+  snackNotes     String?
+  confirmedAt    DateTime?
+  cancelledAt    DateTime?
+  /// Who cancelled: PLAYER, ARENA or SYSTEM (no answer to "still coming?").
+  cancelledBy    String?
+  /// Why the arena cancelled: "k:<key>" for a ready-made reason, else the owner's own words.
+  cancelReason   String?
+  messages       BookingMessage[]
+  /// "Still coming?" sent / answered (online bookings made well ahead).
+  reminderSentAt DateTime?
+  stillComingAt  DateTime?
+  /// "Rate your visit" sent after the session ended.
+  ratingAskedAt  DateTime?
+  /// Several stations booked together (VIP group booking): same id on each.
+  groupId        String?
+  /// Language of the bot messages about this booking (the site language when booked).
+  locale         String           @default("ar")
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  user   User?          @relation(fields: [userId], references: [id])
+  device Device         @relation(fields: [deviceId], references: [id])
+  snacks BookingSnack[]
+
+  @@index([deviceId, startTime])
+  @@index([userId, status])
+  @@index([status, endTime])
+  @@index([status, startTime])
+}
+
+model SnackItem {
+  id        String         @id @default(uuid())
+  name      String
+  price     Decimal
+  available Boolean        @default(true)
+  bookings  BookingSnack[]
+}
+
+model BookingSnack {
+  id          String  @id @default(uuid())
+  bookingId   String
+  snackItemId String
+  quantity    Int     @default(1)
+  // Snapshot of the price at order time — menu prices change.
+  unitPrice   Decimal
+
+  booking   Booking   @relation(fields: [bookingId], references: [id])
+  snackItem SnackItem @relation(fields: [snackItemId], references: [id])
+
+  @@index([bookingId])
+}
+
+// DEPRECATED by per-cafe prices on Cafe. Kept until Phase 1 moves all pricing
+// logic to Cafe; do not read it in new code.
+model PricingSetting {
+  id             String   @id @default("default")
+  hourlyRate     Decimal
+  nightShiftRate Decimal
+  currency       String   @default("SYP")
+  updatedAt      DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String    @id @default(uuid())
+  actorType  String
+  actorEmail String? // Cloudflare Access email, set when actorType = ADMIN
+  userId     String? // set when actorType = PLAYER
+  action     String
+  details    String?
+  /// The arena this entry belongs to (activity tab). Null for site-wide entries.
+  cafeId     String?
+  /// The shift the person was on when they did this, if any.
+  shiftId    String?
+  createdAt  DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([createdAt])
+  @@index([cafeId, createdAt])
+}
+
+/// A staff member's (or owner's) shift at one arena. endedAt null = on shift now.
+model StaffShift {
+  id        String    @id @default(uuid())
+  cafeId    String
+  userId    String
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+  /// Started by itself: the person pressed a floor button without starting a shift.
+  autoStarted Boolean @default(false)
+  cafe      Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, startedAt])
+  @@index([userId])
+}
+
+/// Game catalogue (shared by all arenas). Names are the same in both languages.
+model Game {
+  id          String     @id @default(uuid())
+  slug        String     @unique
+  name        String
+  genreEn     String
+  genreAr     String
+  /// Optional cover image the arena owner has the right to use; a generated tile is shown otherwise.
+  imageUrl    String?
+  /// Set for a game an arena owner added themselves: only that arena sees it.
+  ownerCafeId String?
+  ownerCafe   Cafe?      @relation("CustomGames", fields: [ownerCafeId], references: [id], onDelete: Cascade)
+  createdAt   DateTime   @default(now())
+  cafes       CafeGame[]
+
+  @@index([ownerCafeId])
+}
+
+/// Which games an arena offers.
+model CafeGame {
+  cafeId String
+  gameId String
+  cafe   Cafe   @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  game   Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@id([cafeId, gameId])
+  @@index([gameId])
+}
+
+
+/// Who may manage an arena in the owner panel (/manage). Added with
+/// scripts/add-owner.ts by the site owner.
+model ArenaMember {
+  cafeId    String
+  userId    String
+  role      String @default("OWNER")
+  createdAt DateTime  @default(now())
+  cafe      Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cafeId, userId])
+  @@index([userId])
+}
+
+/// Logos and banners uploaded by arena owners. Stored in the database so
+/// the daily backup includes them. Served at /media/<id>.
+model ArenaImage {
+  id        String   @id @default(uuid())
+  cafeId    String
+  kind      String // "logo" | "cover" | "group"
+  mime      String
+  data      Bytes
+  createdAt DateTime @default(now())
+  cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, kind])
+}
+
+/// "Tell me when a station frees up" at a full arena. Removed once sent or expired.
+model FreeWatch {
+  id          String   @id @default(uuid())
+  cafeId      String
+  userId      String
+  /// PC / PS5 / ...; "" = any station.
+  stationType String   @default("")
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  cafe        Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([cafeId, userId])
+  @@index([expiresAt])
+}
+
+/// A player's rating of an arena, only after a visit the arena marked "arrived".
+model ArenaReview {
+  id        String   @id @default(uuid())
+  cafeId    String
+  userId    String
+  bookingId String   @unique
+  stars     Int
+  comment   String?
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, createdAt])
+}
+
+/// A tournament an arena announces; players sign up on the arena page.
+model Tournament {
+  id         String            @id @default(uuid())
+  cafeId     String
+  titleAr    String
+  titleEn    String
+  game       String
+  startsAt   DateTime
+  maxPlayers Int
+  /// Entry fee in the arena currency; 0 = free.
+  fee        Decimal           @default(0)
+  prizeAr    String            @default("")
+  prizeEn    String            @default("")
+  noteAr     String            @default("")
+  noteEn     String            @default("")
+  createdAt  DateTime          @default(now())
+  cafe       Cafe              @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  entries    TournamentEntry[]
+
+  @@index([cafeId, startsAt])
+}
+
+model TournamentEntry {
+  tournamentId String
+  userId       String
+  createdAt    DateTime   @default(now())
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([tournamentId, userId])
+  @@index([userId])
+}
+
+/// A player follows (stars) an arena: new offers and tournaments reach them on Telegram.
+model ArenaFollow {
+  cafeId    String
+  userId    String
+  createdAt DateTime @default(now())
+  cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cafeId, userId])
+  @@index([userId])
+}
+
+/// An arena owner asks to join the site (the /join form). The site admin
+/// approves it (a hidden arena is created with the requester as its owner) or
+/// declines it.
+model ArenaRequest {
+  id         String   @id @default(uuid())
+  userId     String
+  nameAr     String
+  nameEn     String
+  city       String
+  area       String
+  address    String
+  stations   Int
+  /// Booking software the arena uses now (CafePro, PanCafe...), if any.
+  software   String   @default("")
+  note       String   @default("")
+  /// PENDING | APPROVED | DECLINED
+  status     String   @default("PENDING")
+  /// The arena created on approval, or the admin's reason when declined.
+  cafeSlug   String?
+  reply      String?
+  createdAt  DateTime @default(now())
+  decidedAt  DateTime?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+/// Once-a-day jobs that must run exactly once (e.g. "admin-report:2026-11-25").
+model JobRun {
+  key    String   @id
+  doneAt DateTime @default(now())
+}
