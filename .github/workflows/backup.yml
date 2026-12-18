@@ -1,16 +1,19 @@
 name: backup
 
-# Daily backup of the live database (Neon). The site runs on Vercel, where the
-# Docker backup container does not exist, so this job does it instead.
+# Daily backup of the live database: Cloudflare D1 "cyberreserve_l3ib".
+# The site runs on Vercel, where the Docker backup container does not exist,
+# so this job does it instead. The backup is a SQL file (schema + data) made
+# by `wrangler d1 export`, gzipped and then encrypted.
 #
-# The dump is ENCRYPTED before it is stored (players' names and phone numbers
+# The file is ENCRYPTED before it is stored (players' names and phone numbers
 # are inside, and a public repo's artifacts can be downloaded by any GitHub
 # user). Without BACKUP_PASSPHRASE nobody can open it - keep the passphrase in
 # your password manager too, or the backups are useless to you as well.
 #
 # Repository secrets (Settings -> Secrets and variables -> Actions):
-#   NEON_DATABASE_URL     the Neon connection string (same as DATABASE_URL in Vercel)
-#   BACKUP_PASSPHRASE     a long random passphrase (40+ characters)
+#   CLOUDFLARE_API_TOKEN   Cloudflare API token: Account -> D1 -> Edit (wrangler's export needs it)
+#   CLOUDFLARE_ACCOUNT_ID  your Cloudflare account ID
+#   BACKUP_PASSPHRASE      a long random passphrase (40+ characters)
 # Cloudflare R2 (the main, private copy; kept as long as the bucket's lifecycle rule says):
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET
 # A short-lived copy is also kept on GitHub (7 days), in case R2 is unreachable.
@@ -35,30 +38,40 @@ jobs:
     steps:
       - name: Check the secrets are set
         env:
-          URL: ${{ secrets.NEON_DATABASE_URL }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
-          [ -n "$URL" ] || { echo "::error::Add the NEON_DATABASE_URL secret"; exit 1; }
+          [ -n "$CF_TOKEN" ] || { echo "::error::Add the CLOUDFLARE_API_TOKEN secret (Account -> D1 -> Edit)"; exit 1; }
+          [ -n "$CF_ACCOUNT" ] || { echo "::error::Add the CLOUDFLARE_ACCOUNT_ID secret"; exit 1; }
           [ "${#PASS}" -ge 20 ] || { echo "::error::Add a BACKUP_PASSPHRASE secret of 20+ characters"; exit 1; }
 
-      - name: Dump the database
+      - name: Export the D1 database
         env:
-          URL: ${{ secrets.NEON_DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
         run: |
-          # pg_dump must be the same major version as Neon or newer (Neon runs 18).
-          docker run --rm -e URL postgres:18-alpine sh -c 'pg_dump "$URL" -Fc --no-owner --no-privileges' > db.dump
-          # A dump that cannot be listed is not a backup.
-          docker run --rm -v "$PWD:/w" postgres:18-alpine pg_restore --list /w/db.dump > /dev/null
-          echo "dump size: $(wc -c < db.dump) bytes"
-          [ "$(wc -c < db.dump)" -gt 10000 ] || { echo "::error::dump is suspiciously small"; exit 1; }
+          # Same Wrangler version as cloudflare/d1-worker.
+          npx --yes wrangler@4.176.0 d1 export cyberreserve_l3ib --remote --output db.sql
+          echo "export size: $(wc -c < db.sql) bytes"
+          [ -s db.sql ] || { echo "::error::the export is empty"; exit 1; }
+          grep -q 'CREATE TABLE.*"Booking"' db.sql || { echo "::error::the export has no Booking table"; exit 1; }
+          # A file that does not load into a fresh SQLite database is not a backup.
+          # (sqlite3 leaves foreign keys off, as D1 does while importing.)
+          sqlite3 check.db < db.sql
+          echo "arenas: $(sqlite3 check.db 'SELECT count(*) FROM "Cafe"'), bookings: $(sqlite3 check.db 'SELECT count(*) FROM "Booking"')"
+          [ "$(sqlite3 check.db 'SELECT count(*) FROM "Cafe"')" -ge 1 ] || { echo "::error::the export has no arenas"; exit 1; }
+          rm check.db
 
-      - name: Encrypt it
+      - name: Compress and encrypt it
         env:
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
-          openssl enc -aes-256-cbc -pbkdf2 -iter 300000 -salt -in db.dump -out "cyberreserve_$(date -u +%Y%m%d_%H%M).dump.enc" -pass env:PASS
-          shred -u db.dump 2>/dev/null || rm -f db.dump
-          ls -l *.dump.enc
+          gzip -9 db.sql
+          openssl enc -aes-256-cbc -pbkdf2 -iter 300000 -salt -in db.sql.gz -out "d1_cyberreserve_$(date -u +%Y%m%d_%H%M).sql.gz.enc" -pass env:PASS
+          shred -u db.sql.gz 2>/dev/null || rm db.sql.gz
+          ls -l *.sql.gz.enc
 
       - name: Upload to Cloudflare R2 (private bucket)
         env:
@@ -75,7 +88,7 @@ jobs:
             echo "::warning::R2 secrets not set: the backup is only kept on GitHub (7 days)."
             exit 0
           fi
-          f="$(ls *.dump.enc)"
+          f="$(ls *.sql.gz.enc)"
           aws s3 cp "$f" "s3://$R2_BUCKET/daily/$f" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors
           # Read it back: the copy in R2 must be the same size as the file sent.
           size="$(aws s3api head-object --bucket "$R2_BUCKET" --key "daily/$f" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --query ContentLength --output text)"
@@ -86,6 +99,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: db-backup-${{ github.run_number }}
-          path: '*.dump.enc'
+          path: '*.sql.gz.enc'
           retention-days: 7
           if-no-files-found: error
