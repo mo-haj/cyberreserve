@@ -253,6 +253,16 @@ export async function listCafes(): Promise<CafeSummary[]> {
   });
 }
 
+/** Real arenas the site admin marked "show on Google" (sitemap and city pages). */
+export async function listedArenas(): Promise<{ slug: string; city: string; nameEn: string; nameAr: string }[]> {
+  if (useFixture()) return [];
+  return prisma.cafe.findMany({
+    where: { isPublished: true, isDemo: false, searchVisible: true },
+    orderBy: [{ createdAt: 'asc' }, { slug: 'asc' }],
+    select: { slug: true, city: true, nameEn: true, nameAr: true },
+  });
+}
+
 function offerView(o: { hours: number; kind: string; price: Prisma.Decimal; stationType: string; noteAr: string; noteEn: string }): OfferView {
   return { hours: o.hours, kind: o.kind as OfferKind, price: o.price.toFixed(0), stationType: o.stationType, noteAr: o.noteAr, noteEn: o.noteEn };
 }

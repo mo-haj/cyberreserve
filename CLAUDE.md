@@ -14,6 +14,8 @@ In the interface they are "arenas" (صالات), never "cafes".
 ## Language
 Arabic is the default and right-to-left; English is a switch. All interface text lives in
 `lib/i18n.ts`. A page never mixes Arabic and English (brand name and hardware specs excepted).
+Public pages have one address per language: Arabic plain (`/arenas/x`), English under `/en`. Link to them
+with `localePath()` and give each `pageAlternates()` (canonical + hreflang), both in `lib/seo.ts`.
 
 ## Security Model
 
@@ -32,7 +34,7 @@ Arabic is the default and right-to-left; English is a switch. All interface text
 | `/api/agent/ping-sync` | **Excluded from Access**, guarded by `X-Agent-Key` | The Python agent cannot complete an email OTP |
 | `/api/telegram/webhook/<secret>` | **Excluded from Access**, guarded by the secret path AND the `X-Telegram-Bot-Api-Secret-Token` header | Telegram cannot authenticate |
 | `/login`, `/api/auth/*` | **Public**, rate-limited | Players sign in with Telegram |
-| `/api/lang`, `/arenas/*`, `/api/arenas/*` | **Public** | Language switch, arena pages and live status |
+| `/api/lang`, `/arenas/*`, `/city/*`, `/en/*`, `/api/arenas/*` | **Public** | Language switch, arena and city pages (English under `/en`), live status |
 | `/api/health` | **Public** | Docker + uptime checks |
 
 ### Origin hardening (mandatory)

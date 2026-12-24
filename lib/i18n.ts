@@ -361,6 +361,14 @@ const ar = {
     noResults: 'ما في صالة بهالاسم. جرّب اسماً آخر أو منطقة ثانية.',
     empty: 'لا توجد صالات بعد. ستظهر هنا فور انضمامها.',
   },
+  city: {
+    title: (city: string) => `صالات ألعاب في ${city}`,
+    lead: (city: string) => `كل صالات الألعاب في ${city} على L3ib: السعر بالساعة، أجهزة PC وPlayStation، الألعاب، والأجهزة الفاضية الآن.`,
+    description: (city: string, names: string) =>
+      `صالات ألعاب في ${city}${names ? `: ${names}` : ''}. شوف سعر الساعة وأجهزة PC وPlayStation والأجهزة الفاضية الآن، واحجز أونلاين.`,
+    byCity: 'صالات الألعاب حسب المدينة',
+    games: 'الألعاب',
+  },
   how: {
     title: 'كيف يعمل L3ib',
     intro: 'ثلاث خطوات، من البيت إلى مقعدك.',
@@ -751,6 +759,14 @@ const en: Dict = {
     noneInCity: (city: string) => `No arenas in ${city} yet. Know one there? Tell them about L3ib.`,
     noResults: 'No arena matches. Try another name or area.',
     empty: 'No arenas yet. They appear here as soon as they join.',
+  },
+  city: {
+    title: (city: string) => `Gaming arenas in ${city}`,
+    lead: (city: string) => `Every gaming arena in ${city} on L3ib: price per hour, PCs and PlayStations, games, and what is free right now.`,
+    description: (city: string, names: string) =>
+      `Gaming arenas in ${city}${names ? `: ${names}` : ''}. See the price per hour, PCs and PlayStations, what is free right now, and book online.`,
+    byCity: 'Gaming arenas by city',
+    games: 'Games',
   },
   how: {
     title: 'How L3ib works',

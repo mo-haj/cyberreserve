@@ -3,6 +3,7 @@ import { SiteFooter, SiteHeader } from '@/components/SiteChrome';
 import type { CurrentUser } from '@/lib/auth/session';
 import { dictionary, type Locale } from '@/lib/i18n';
 import type { LegalDoc } from '@/lib/legal';
+import { localePath } from '@/lib/seo';
 
 export default function LegalPage({
   locale,
@@ -35,7 +36,7 @@ export default function LegalPage({
             </section>
           ))}
           <p className="mt-10 border-t border-line pt-5 text-sm">
-            <Link href={path === '/terms' ? '/privacy' : '/terms'} className="text-cyan underline-offset-4 hover:underline">
+            <Link href={localePath(locale, path === '/terms' ? '/privacy' : '/terms')} className="text-cyan underline-offset-4 hover:underline">
               {path === '/terms' ? t.profile.privacyLink : t.profile.termsLink}
             </Link>
           </p>

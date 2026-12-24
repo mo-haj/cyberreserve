@@ -10,6 +10,7 @@ import type { CafeSummary } from '@/lib/cafes';
 import { CITIES, CITY_COOKIE, CITY_COOKIE_MAX_AGE, cityName } from '@/lib/cities';
 import { dictionary, pick, type Locale } from '@/lib/i18n';
 import { distanceKm, formatKm } from '@/lib/geo';
+import { localePath } from '@/lib/seo';
 
 // Home page "server browser": arena list on one side, the selected arena's
 // live station map on the other (desktop). On phones a row opens the arena page.
@@ -262,7 +263,7 @@ export default function ArenaBrowser({
             return (
               <li key={a.slug} className="deal-in" style={{ animationDelay: `${Math.min(i, 8) * 55}ms` }}>
                 <Link
-                  href={`/arenas/${a.slug}`}
+                  href={localePath(locale, `/arenas/${a.slug}`)}
                   onClick={(e) => {
                     // Desktop: the first click previews the arena beside the
                     // list, a click on the one already shown opens its page.
@@ -362,7 +363,7 @@ export default function ArenaBrowser({
         <section className="hud hidden min-h-0 min-w-0 flex-col overflow-y-auto p-5 cr-scroll lg:flex" aria-live="polite">
           {/* The whole header (photo, logo, name) opens the arena page. */}
           <Link
-            href={`/arenas/${current.slug}`}
+            href={localePath(locale, `/arenas/${current.slug}`)}
             title={t.home.openArena}
             className="group/cover relative -mx-5 -mt-5 mb-5 block h-44 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan"
           >
@@ -410,7 +411,7 @@ export default function ArenaBrowser({
           <div className="mt-auto flex flex-wrap items-center justify-end gap-3 pt-5">
             <Legend locale={locale} className="me-auto" />
             <GamesDialog key={current.slug} locale={locale} arenaName={pick(locale, current.nameEn, current.nameAr)} games={current.games} />
-            <Link href={`/arenas/${current.slug}`} className="btn-neon">
+            <Link href={localePath(locale, `/arenas/${current.slug}`)} className="btn-neon">
               {t.arena.open}
             </Link>
           </div>

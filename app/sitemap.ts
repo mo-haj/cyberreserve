@@ -1,22 +1,26 @@
 import type { MetadataRoute } from 'next';
-import { prisma } from '@/lib/prisma';
+import { listedArenas } from '@/lib/cafes';
+import { languageUrls, localePath } from '@/lib/seo';
 import { indexingOn, requestHost, siteUrl } from '@/lib/site';
 
-// Arena pages the site admin marked for Google (real arenas), so they are found quickly.
+// Every public page in both languages: home, the arenas the site admin marked
+// for Google, and the cities that have one.
 export const dynamic = 'force-dynamic';
-export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (!indexingOn(await requestHost())) return [];
   const site = siteUrl() ?? '';
-  const arenas = await prisma.cafe
-    .findMany({ where: { isPublished: true, isDemo: false, searchVisible: true }, select: { slug: true, updatedAt: true } })
-    .catch(() => [] as { slug: string; updatedAt: Date }[]);
-  return [
-    { url: `${site}/`, changeFrequency: 'hourly', priority: 1 },
-    ...arenas.map((a) => ({ url: `${site}/arenas/${a.slug}`, lastModified: a.updatedAt, changeFrequency: 'daily' as const, priority: 0.8 })),
-    { url: `${site}/join`, changeFrequency: 'monthly', priority: 0.5 },
-    { url: `${site}/terms`, changeFrequency: 'yearly', priority: 0.1 },
-    { url: `${site}/privacy`, changeFrequency: 'yearly', priority: 0.1 },
-  ];
+  // No fallback on a database error: a failed sitemap is retried by Google,
+  // while one without arenas would tell it that they are gone.
+  const arenas = await listedArenas();
+  const cities = [...new Set(arenas.map((a) => a.city))];
+  const paths = ['/', ...cities.map((c) => `/city/${c}`), ...arenas.map((a) => `/arenas/${a.slug}`), '/join', '/terms', '/privacy'];
+  // No lastmod: Cafe.updatedAt also moves with automatic jobs, and Google
+  // ignores dates that turn out to be wrong.
+  return paths.flatMap((path) =>
+    (['ar', 'en'] as const).map((locale) => ({
+      url: `${site}${localePath(locale, path)}`,
+      alternates: { languages: languageUrls(path, site) },
+    })),
+  );
 }

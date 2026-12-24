@@ -6,12 +6,14 @@ import { getCurrentUser } from '@/lib/auth/session';
 import { dictionary } from '@/lib/i18n';
 import { myRequest } from '@/lib/join';
 import { getLocale } from '@/lib/locale';
+import { pageAlternates } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = dictionary(await getLocale()).join;
-  return { title: t.title, description: t.lead, alternates: { canonical: '/join' } };
+  const locale = await getLocale();
+  const t = dictionary(locale).join;
+  return { title: t.title, description: t.lead, alternates: pageAlternates(locale, '/join') };
 }
 
 // For arena owners: what the site gives them, and a request to join.

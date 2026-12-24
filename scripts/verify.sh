@@ -235,7 +235,7 @@ if [ -z "$SKIP_HTTP" ]; then
 
   step "Languages (Arabic default, English switch)"
   curl -s "$BASE_URL/" | grep -q '<html lang="ar" dir="rtl"' && ok "Arabic (right-to-left) by default" || bad "home page is not Arabic by default"
-  curl -s -H 'Cookie: cr_lang=en' "$BASE_URL/" | grep -q '<html lang="en" dir="ltr"' && ok "English when chosen" || bad "English cookie not honoured"
+  curl -sL -H 'Cookie: cr_lang=en' "$BASE_URL/" | grep -q '<html lang="en" dir="ltr"' && ok "English when chosen" || bad "English cookie not honoured"
   loc="$(curl -s -o /dev/null -w '%{redirect_url}' "$BASE_URL/api/lang?to=en&next=/arenas/old-city-lan")"
   echo "$loc" | grep -q '/arenas/old-city-lan$' && ok "language switch returns to the same page" || bad "language switch went to '$loc'"
   loc="$(curl -s -o /dev/null -w '%{redirect_url}' "$BASE_URL/api/lang?to=en&next=//evil.example")"

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { StickyHeader } from '@/components/StickyHeader';
+import { localePath } from '@/lib/seo';
 import { supportEmail } from '@/lib/site';
 import HowItWorks from '@/components/HowItWorks';
 import MobileMenu from '@/components/MobileMenu';
@@ -7,9 +8,9 @@ import { manageText } from '@/lib/i18n-manage';
 import type { CurrentUser } from '@/lib/auth/session';
 import { dictionary, type Locale } from '@/lib/i18n';
 
-export function Logo({ label }: { label: string }) {
+export function Logo({ label, locale }: { label: string; locale: Locale }) {
   return (
-    <Link href="/" className="group flex items-center gap-2.5" aria-label={label}>
+    <Link href={localePath(locale, '/')} className="group flex items-center gap-2.5" aria-label={label}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src="/brand/l3ib-logo.webp"
@@ -38,7 +39,7 @@ export function SiteHeader({
 }) {
   const t = dictionary(locale);
   const other: Locale = locale === 'ar' ? 'en' : 'ar';
-  const langHref = `/api/lang?to=${other}&next=${encodeURIComponent(path)}`;
+  const langHref = `/api/lang?to=${other}&next=${encodeURIComponent(localePath(other, path))}`;
   const loginHref = `/login?next=${encodeURIComponent(path)}`;
   const profileLabel = user ? (user.profileComplete ? user.name : t.profile.incomplete) : '';
   const signOut = (
@@ -53,7 +54,7 @@ export function SiteHeader({
   return (
     <StickyHeader>
       <div className="mx-auto flex w-full max-w-site items-center justify-between gap-2 px-3 py-4 transition-[padding] duration-200 group-data-[scrolled=true]/hdr:py-2 min-[380px]:px-4 lg:px-8 lg:py-3 lg:group-data-[scrolled=true]/hdr:py-1.5">
-        <Logo label={t.nav.home} />
+        <Logo label={t.nav.home} locale={locale} />
 
         {/* Tablet and desktop */}
         <nav aria-label={t.nav.menu} className="hidden min-w-0 items-center gap-3 sm:flex">
@@ -112,10 +113,10 @@ export function SiteHeader({
                 {t.nav.switchLanguage}
               </a>
               <div className="flex gap-2">
-                <Link href="/terms" className="btn-ghost flex-1 text-sm">
+                <Link href={localePath(locale, '/terms')} className="btn-ghost flex-1 text-sm">
                   {t.nav.terms}
                 </Link>
-                <Link href="/privacy" className="btn-ghost flex-1 text-sm">
+                <Link href={localePath(locale, '/privacy')} className="btn-ghost flex-1 text-sm">
                   {t.nav.privacy}
                 </Link>
               </div>
@@ -134,15 +135,15 @@ export function SiteFooter({ locale }: { locale: Locale }) {
   return (
     <footer className="mx-auto mt-auto w-full max-w-site px-4 pb-4 pt-6 text-sm text-muted lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
-        <Logo label={t.nav.home} />
+        <Logo label={t.nav.home} locale={locale} />
         <nav aria-label={t.nav.terms} className="flex flex-wrap items-center gap-5">
-          <Link href="/join" className="text-cyan hover:text-ink">
+          <Link href={localePath(locale, '/join')} className="text-cyan hover:text-ink">
             {t.join.footerLink}
           </Link>
-          <Link href="/terms" className="hover:text-ink">
+          <Link href={localePath(locale, '/terms')} className="hover:text-ink">
             {t.profile.termsLink}
           </Link>
-          <Link href="/privacy" className="hover:text-ink">
+          <Link href={localePath(locale, '/privacy')} className="hover:text-ink">
             {t.profile.privacyLink}
           </Link>
           {mail && (

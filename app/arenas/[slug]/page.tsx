@@ -1,5 +1,6 @@
 import ArenaMap from '@/components/ArenaMap';
 import GamesDialog from '@/components/GamesDialog';
+import JsonLd from '@/components/JsonLd';
 import OffersStrip from '@/components/OffersStrip';
 import PlayerBadge from '@/components/PlayerBadge';
 import { cityName } from '@/lib/cities';
@@ -14,6 +15,7 @@ import { getCurrentUser } from '@/lib/auth/session';
 import { getCafe, playerBadgeAt } from '@/lib/cafes';
 import { dictionary, pick } from '@/lib/i18n';
 import { getLocale } from '@/lib/locale';
+import { localePath, pageAlternates } from '@/lib/seo';
 import { now } from '@/lib/time';
 import { prisma } from '@/lib/prisma';
 import { bookingOpen } from '@/lib/subscription';
@@ -43,16 +45,17 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const place = `${pick(locale, arena.areaEn, arena.areaAr)}${locale === 'ar' ? '، ' : ', '}${cityName(arena.city, locale)}`;
   const title = locale === 'ar' ? `${name} — صالة ألعاب في ${place}` : `${name} — gaming arena in ${place}`;
   const tagline = pick(locale, arena.taglineEn, arena.taglineAr);
+  const intro = tagline && `${tagline}${/[.!؟?]$/.test(tagline) ? '' : '.'} `;
   const description =
     locale === 'ar'
-      ? `${tagline ? `${tagline} ` : ''}${arena.counts.total} جهاز، الساعة من ${arena.hourlyRate} ل.س. شوف الأجهزة الفاضية الآن واحجز أونلاين.`
-      : `${tagline ? `${tagline} ` : ''}${arena.counts.total} stations, from ${arena.hourlyRate} SYP an hour. See which are free now and book online.`;
+      ? `${intro}${arena.counts.total} جهاز، الساعة من ${arena.hourlyRate} ل.س. شوف الأجهزة الفاضية الآن واحجز أونلاين.`
+      : `${intro}${arena.counts.total} stations, from ${arena.hourlyRate} SYP an hour. See which are free now and book online.`;
   const image = arena.coverImage.startsWith('/') ? arena.coverImage : undefined;
   return {
     title,
     description,
-    alternates: { canonical: `/arenas/${arena.slug}` },
-    openGraph: { type: 'website', title, description, url: `/arenas/${arena.slug}`, ...(image ? { images: [{ url: image }] } : {}) },
+    alternates: pageAlternates(locale, `/arenas/${arena.slug}`),
+    openGraph: { type: 'website', siteName: 'L3ib', title, description, url: localePath(locale, `/arenas/${arena.slug}`), ...(image ? { images: [{ url: image }] } : {}) },
     // Only arenas the site admin marked as real, and only on the real domain.
     ...((await listedOnGoogle(arena.slug, arena.isDemo)) ? {} : { robots: { index: false, follow: false } }),
   };
@@ -91,7 +94,7 @@ export default async function ArenaPage({ params }: Params) {
     name: arena.nameAr,
     alternateName: arena.nameEn,
     description: arena.taglineAr || arena.taglineEn || undefined,
-    ...(site ? { url: `${site}${path}` } : {}),
+    ...(site ? { url: `${site}${localePath(locale, path)}` } : {}),
     ...(site && arena.coverImage.startsWith('/') ? { image: `${site}${arena.coverImage}` } : {}),
     ...(site && arena.logoImage?.startsWith('/') ? { logo: `${site}${arena.logoImage}` } : {}),
     address: {
@@ -117,15 +120,19 @@ export default async function ArenaPage({ params }: Params) {
 
   return (
     <>
-      {(await listedOnGoogle(arena.slug, arena.isDemo)) && (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
-      )}
+      {(await listedOnGoogle(arena.slug, arena.isDemo)) && <JsonLd data={jsonLd} />}
       <SiteHeader locale={locale} user={user} path={path} />
 
       <main className="mx-auto w-full max-w-site px-4 lg:px-8">
-        <Link href="/" className="text-sm text-muted hover:text-ink">
-          {t.arena.back}
-        </Link>
+        <p className="flex flex-wrap gap-x-3 text-sm text-muted">
+          <Link href={localePath(locale, '/')} className="hover:text-ink">
+            {t.arena.back}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link href={localePath(locale, `/city/${arena.city}`)} className="hover:text-ink">
+            {t.city.title(cityName(arena.city, locale))}
+          </Link>
+        </p>
 
         {/* Phones: cover + stations, then prices/booking, then the photo sections.
             Desktop: the side panel spans both rows on the end side and stays in view. */}
@@ -276,6 +283,12 @@ export default async function ArenaPage({ params }: Params) {
                 games={arena.games}
                 className="mt-5 w-full justify-center"
               />
+              {/* The names are also on the page itself: the window is only built when opened. */}
+              {arena.games.length > 0 && (
+                <p dir="ltr" className="mt-3 text-center text-xs text-muted">
+                  {arena.games.map((g) => g.name).join(', ')}
+                </p>
+              )}
             </section>
 
 

@@ -46,15 +46,16 @@ const hud = localFont({
 });
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = dictionary(await getLocale());
+  const locale = await getLocale();
+  const t = dictionary(locale);
   const site = siteUrl();
   return {
     ...(site ? { metadataBase: new URL(site) } : {}),
     title: { default: t.meta.title, template: `%s — L3ib` },
     description: t.meta.description,
     applicationName: 'L3ib',
-    openGraph: { type: 'website', siteName: 'L3ib', title: t.meta.title, description: t.meta.description, locale: 'ar_SY', alternateLocale: ['en_US'] },
-    alternates: { canonical: '/' },
+    openGraph: { type: 'website', siteName: 'L3ib', title: t.meta.title, description: t.meta.description, locale: locale === 'ar' ? 'ar_SY' : 'en_US', alternateLocale: [locale === 'ar' ? 'en_US' : 'ar_SY'] },
+    // No canonical here: every page would inherit it and point Google at the home page.
     // Listed by search engines only on the site's own domain (see lib/site.ts).
     ...(indexingOn(await requestHost()) ? {} : { robots: { index: false, follow: false } }),
   };
